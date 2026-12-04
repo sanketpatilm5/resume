@@ -38,7 +38,9 @@ export function scrollToHash(hash: string) {
 export function useLenis() {
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) return;
+    // Lenis + fixed bottom UI fights mobile browser chrome / visualViewport
+    const mobile = window.matchMedia("(max-width: 720px), (hover: none)").matches;
+    if (reduce || mobile) return;
 
     const lenis = new Lenis({
       duration: 1.15,

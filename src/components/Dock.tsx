@@ -4,6 +4,8 @@ import { Link, useLocation } from "react-router-dom";
 import { dockItems } from "../data/content";
 import type { Theme } from "../hooks/useTheme";
 
+const MOBILE_MQ = "(max-width: 720px)";
+
 const icons: Record<(typeof dockItems)[number]["icon"], ReactNode> = {
   home: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -60,10 +62,10 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
   const [showSide, setShowSide] = useState(false);
   const [trail, setTrail] = useState(false);
   const [toSide, setToSide] = useState(true);
-  const [endHidden, setEndHidden] = useState(false);
   const busy = useRef(false);
   const placementRef = useRef<Placement>("bottom");
   const timers = useRef<number[]>([]);
+  const bottomAnchorRef = useRef<HTMLDivElement>(null);
 
   const clearTimers = () => {
     timers.current.forEach((id) => window.clearTimeout(id));
@@ -111,6 +113,39 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
     }
   };
 
+  // Keep bottom dock glued to the *visual* viewport (stops mobile chrome jump)
+  useEffect(() => {
+    const GAP_PX = 28; // ~1.75rem — matches “good” position
+
+    const pinBottomDock = () => {
+      const el = bottomAnchorRef.current;
+      if (!el) return;
+      const vv = window.visualViewport;
+      if (!vv) {
+        el.style.bottom = `${GAP_PX}px`;
+        el.style.transform = "none";
+        return;
+      }
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      el.style.bottom = `${GAP_PX + inset}px`;
+      el.style.transform = "none";
+    };
+
+    pinBottomDock();
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", pinBottomDock);
+    vv?.addEventListener("scroll", pinBottomDock);
+    window.addEventListener("resize", pinBottomDock);
+    window.addEventListener("scroll", pinBottomDock, { passive: true });
+
+    return () => {
+      vv?.removeEventListener("resize", pinBottomDock);
+      vv?.removeEventListener("scroll", pinBottomDock);
+      window.removeEventListener("resize", pinBottomDock);
+      window.removeEventListener("scroll", pinBottomDock);
+    };
+  }, [showBottom]);
+
   useEffect(() => {
     const updateActive = () => {
       if (onContact) return;
@@ -135,35 +170,24 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
       return rect.bottom > window.innerHeight * 0.42;
     };
 
-    const isMobile = () => window.matchMedia("(max-width: 720px)").matches;
-
-    const nearPageEnd = () => {
-      const footer = document.querySelector(".site-footer");
-      if (footer) {
-        const top = footer.getBoundingClientRect().top;
-        return top < window.innerHeight - 24;
-      }
-      const doc = document.documentElement;
-      return window.scrollY + window.innerHeight >= doc.scrollHeight - 96;
-    };
+    const isMobile = () => window.matchMedia(MOBILE_MQ).matches;
 
     const syncPlacement = () => {
       updateActive();
-      const mobile = isMobile();
 
-      // Mobile: always bottom-center; hide when footer enters view
-      if (mobile) {
-        busy.current = false;
-        placementRef.current = "bottom";
-        setPlacement("bottom");
+      // Mobile: always keep centered bottom pill — no side transfer / no hide shift
+      if (isMobile()) {
+        if (placementRef.current !== "bottom") {
+          busy.current = false;
+          clearTimers();
+          placementRef.current = "bottom";
+          setPlacement("bottom");
+          setTrail(false);
+        }
         setShowBottom(true);
         setShowSide(false);
-        setTrail(false);
-        setEndHidden(nearPageEnd());
         return;
       }
-
-      setEndHidden(false);
 
       if (onContact) {
         transferTo("side");
@@ -193,6 +217,42 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
       busy.current = false;
     };
   }, [onContact, location.pathname, reduce]);
+
+  const renderStaticItems = () => (
+    <>
+      {dockItems.map((item) => {
+        const isActive = item.section
+          ? !onContact && activeSection === item.section
+          : onContact;
+
+        return (
+          <div key={item.to} className="dock-droplet">
+            <Link
+              to={item.to}
+              title={item.label}
+              aria-label={item.label}
+              className={isActive ? "is-active" : undefined}
+            >
+              {icons[item.icon]}
+            </Link>
+          </div>
+        );
+      })}
+      <div className="dock-droplet">
+        <button
+          type="button"
+          className="dock-theme"
+          onClick={onToggleTheme}
+          aria-label={
+            theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+          }
+          title={theme === "dark" ? "Light mode" : "Dark mode"}
+        >
+          <ThemeIcon theme={theme} />
+        </button>
+      </div>
+    </>
+  );
 
   const renderItems = (arriving: boolean) => (
     <>
@@ -277,38 +337,17 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
 
   return (
     <div
-      className={`dock-root${placement === "side" ? " is-side" : ""}${endHidden ? " is-end-hidden" : ""}`}
+      className={`dock-root${placement === "side" ? " is-side" : ""}`}
       aria-label="Primary"
     >
-      <AnimatePresence>
-        {showBottom && (
-          <motion.div
-            key="dock-bottom"
-            className="dock-anchor dock-anchor-bottom"
-            initial={{ opacity: 0, scale: 0.92 }}
-            animate={{
-              opacity: endHidden ? 0 : 1,
-              scale: endHidden ? 0.92 : 1,
-              y: endHidden ? 28 : 0,
-              pointerEvents: endHidden ? "none" : "auto",
-            }}
-            exit={{
-              opacity: 0,
-              scale: 0.82,
-              y: toSide ? -24 : 16,
-              transition: { duration: 0.28, ease: [0.65, 0.05, 0.36, 1] },
-            }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <nav className="dock dock-bottom" aria-hidden={endHidden}>
-              {renderItems(placement === "bottom" && trail)}
-            </nav>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {showBottom ? (
+        <div ref={bottomAnchorRef} className="dock-anchor dock-anchor-bottom">
+          <nav className="dock dock-bottom">{renderStaticItems()}</nav>
+        </div>
+      ) : null}
 
       <AnimatePresence>
-        {showSide && !endHidden && (
+        {showSide && (
           <motion.div
             key="dock-side"
             className="dock-anchor dock-anchor-side"
