@@ -60,6 +60,7 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
   const [showSide, setShowSide] = useState(false);
   const [trail, setTrail] = useState(false);
   const [toSide, setToSide] = useState(true);
+  const [endHidden, setEndHidden] = useState(false);
   const busy = useRef(false);
   const placementRef = useRef<Placement>("bottom");
   const timers = useRef<number[]>([]);
@@ -134,8 +135,36 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
       return rect.bottom > window.innerHeight * 0.42;
     };
 
+    const isMobile = () => window.matchMedia("(max-width: 720px)").matches;
+
+    const nearPageEnd = () => {
+      const footer = document.querySelector(".site-footer");
+      if (footer) {
+        const top = footer.getBoundingClientRect().top;
+        return top < window.innerHeight - 24;
+      }
+      const doc = document.documentElement;
+      return window.scrollY + window.innerHeight >= doc.scrollHeight - 96;
+    };
+
     const syncPlacement = () => {
       updateActive();
+      const mobile = isMobile();
+
+      // Mobile: always bottom-center; hide when footer enters view
+      if (mobile) {
+        busy.current = false;
+        placementRef.current = "bottom";
+        setPlacement("bottom");
+        setShowBottom(true);
+        setShowSide(false);
+        setTrail(false);
+        setEndHidden(nearPageEnd());
+        return;
+      }
+
+      setEndHidden(false);
+
       if (onContact) {
         transferTo("side");
         return;
@@ -248,7 +277,7 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
 
   return (
     <div
-      className={`dock-root${placement === "side" ? " is-side" : ""}`}
+      className={`dock-root${placement === "side" ? " is-side" : ""}${endHidden ? " is-end-hidden" : ""}`}
       aria-label="Primary"
     >
       <AnimatePresence>
@@ -257,7 +286,12 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
             key="dock-bottom"
             className="dock-anchor dock-anchor-bottom"
             initial={{ opacity: 0, scale: 0.92 }}
-            animate={{ opacity: 1, scale: 1 }}
+            animate={{
+              opacity: endHidden ? 0 : 1,
+              scale: endHidden ? 0.92 : 1,
+              y: endHidden ? 28 : 0,
+              pointerEvents: endHidden ? "none" : "auto",
+            }}
             exit={{
               opacity: 0,
               scale: 0.82,
@@ -266,7 +300,7 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
             }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           >
-            <nav className="dock dock-bottom">
+            <nav className="dock dock-bottom" aria-hidden={endHidden}>
               {renderItems(placement === "bottom" && trail)}
             </nav>
           </motion.div>
@@ -274,7 +308,7 @@ export function Dock({ theme, onToggleTheme }: DockProps) {
       </AnimatePresence>
 
       <AnimatePresence>
-        {showSide && (
+        {showSide && !endHidden && (
           <motion.div
             key="dock-side"
             className="dock-anchor dock-anchor-side"

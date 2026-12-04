@@ -1,5 +1,5 @@
 import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type StoryCardProps = {
   chapter: string;
@@ -24,21 +24,32 @@ export function StoryCard({
 }: StoryCardProps) {
   const reduce = useReducedMotion();
   const ref = useRef<HTMLElement>(null);
+  const [mobile, setMobile] = useState(false);
   const { scrollYProgress } = useScroll({
     target: ref,
     offset: ["start 0.9", "start 0.35"],
   });
 
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 720px)");
+    const sync = () => setMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
   const fromLeft = index % 2 === 0;
+  const slide = mobile ? 18 : 56;
+  const tilt = mobile ? 1 : 2.5;
   const x = useTransform(
     scrollYProgress,
     [0, 1],
-    reduce ? [0, 0] : [fromLeft ? -56 : 56, 0],
+    reduce ? [0, 0] : [fromLeft ? -slide : slide, 0],
   );
   const rotate = useTransform(
     scrollYProgress,
     [0, 1],
-    reduce ? [0, 0] : [fromLeft ? -2.5 : 2.5, 0],
+    reduce ? [0, 0] : [fromLeft ? -tilt : tilt, 0],
   );
   const opacity = useTransform(
     scrollYProgress,
